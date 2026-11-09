@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profile Viewer</title>
+<style>
+  :root { --bg:#f3f4f6; --panel:#ffffff; --ink:#16181d; --mute:#6b7280; --line:#e5e7eb; --acc:#1f6feb; --warn:#b45309; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --panel:#171a21; --ink:#e6e8ec; --mute:#9aa3ad; --line:#262b35; --acc:#4c8dff; --warn:#f59e0b; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  #app { display:grid; grid-template-columns:260px 1fr 280px; height:100%; }
+  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  aside.right { border-right:0; border-left:1px solid var(--line); overflow:auto; padding:12px 14px; }
+  h1 { font-size:14px; margin:12px 14px 8px; }
+  h2 { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); margin:16px 0 6px; }
+  input[type=search] { margin:0 14px 8px; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; }
+  #list { overflow:auto; flex:1; }
+  #cats { margin:0 14px 8px; }
+  #cats button small { opacity:.75; margin-left:3px; }
+  #list button { display:flex; justify-content:space-between; width:100%; padding:6px 14px; border:0; background:none; color:inherit; text-align:left; cursor:pointer; font:inherit; }
+  #list button:hover { background:var(--bg); }
+  #list button.on { background:var(--acc); color:#fff; }
+  #list small { color:var(--mute); } #list button.on small { color:#dbe7ff; }
+  #app { grid-template-rows:minmax(0,1fr); }
+  #view { position:relative; min-width:0; min-height:0; overflow:hidden; }
+  canvas { position:absolute; inset:0; display:block; width:100%; height:100%; }
+  #hud { position:absolute; left:12px; bottom:10px; color:var(--mute); font-size:12px; pointer-events:none; }
+  label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
+  select, input[type=number] { width:120px; padding:4px 6px; border:1px solid var(--line); border-radius:5px; background:transparent; color:inherit; font:inherit; }
+  select option { background:var(--panel); }
+  .swatches { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin:6px 0; }
+  .swatches button { aspect-ratio:1; border-radius:6px; border:2px solid transparent; cursor:pointer; }
+  .swatches button.on { border-color:var(--acc); }
+  .seg { display:flex; gap:4px; } .seg button { flex:1; padding:5px; border:1px solid var(--line); background:none; color:inherit; border-radius:5px; cursor:pointer; font:inherit; }
+  .seg button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  table { width:100%; border-collapse:collapse; } td { padding:3px 0; border-bottom:1px solid var(--line); } td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  .warn { color:var(--warn); font-size:12px; margin-top:6px; }
+  .btn { width:100%; padding:8px; margin-top:8px; border:1px solid var(--acc); background:var(--acc); color:#fff; border-radius:6px; cursor:pointer; font:inherit; }
+  .legend span { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  @media (max-width: 900px) { #app { grid-template-columns:1fr; grid-template-rows:200px 55vh auto; } aside { border:0; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1 id="title">Reynaers library</h1>
+    <select id="sys" title="System" style="margin:0 14px 8px; width:calc(100% - 28px)"></select>
+    <div class="seg" id="cats"></div>
+    <input type="search" id="q" placeholder="Search article no.">
+    <div id="list"></div>
+  </aside>
+  <main id="view"><div id="hud">drag: orbit · right-drag: pan · wheel: zoom</div></main>
+  <aside class="right">
+    <div id="varBox" hidden><h2>Drawing variant</h2><label>Variant <select id="variant"></select></label></div>
+    <h2>Mode</h2>
+    <div class="seg" id="mode"><button data-v="bar" class="on">Bar</button><button data-v="frame">Mitred frame</button></div>
+    <div id="barOpts"><label>Length (mm) <input type="number" id="len" value="600" min="50" step="50"></label></div>
+    <div id="frameOpts" hidden>
+      <label>Width (mm) <input type="number" id="fw" value="1200" min="200" step="50"></label>
+      <label>Height (mm) <input type="number" id="fh" value="1600" min="200" step="50"></label>
+      <label>Glass <select id="glass"><option value="on">Clear (placeholder)</option><option value="tint">Solar-control tint (placeholder)</option><option value="off">None</option></select></label>
+      <label>Glass inset (mm) <input type="number" id="ginset" value="30" step="1"></label>
+    </div>
+    <label>Section rotation <select id="rot"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
+    <label>Mirror section <input type="checkbox" id="mirror"></label>
+
+    <h2>Coating (Jotun, RAL placeholders)</h2>
+    <div class="swatches" id="sw"></div>
+    <label>Custom colour <input type="color" id="custom" value="#383e42"></label>
+    <label>Finish <select id="finish">
+      <option value="matt">Matt</option><option value="satin" selected>Semi-gloss</option><option value="gloss">Gloss</option>
+      <option value="fine">Fine texture</option><option value="metallic">Metallic</option><option value="anod">Anodised (no coat)</option>
+    </select></label>
+    <label>Show coated zones <input type="checkbox" id="debug"></label>
+    <div class="legend" id="legend" hidden><span style="background:#ff3b6b"></span>coated (RI-PAINT) <span style="background:#c9ccd0;margin-left:8px"></span>mill</div>
+
+    <h2>Data</h2>
+    <table id="info"></table>
+    <div class="warn" id="warn"></div>
+    <button class="btn" id="glb">Export GLB</button>
+  </aside>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+
+// ?s=<System> picks a system from systems.json (written by build_library.py); ?data=<index.json> loads one directly
+const PARAMS = new URLSearchParams(location.search);
+const SYSTEMS_URL = "../../assets/02_in-house/001-aluminum-systems_reynaers/systems.json";
+let DATA_URL = PARAMS.get("data"), BASE, SYS = PARAMS.get("s");
+const MM = 0.001;           // scene units are metres
+const SMOOTH_DEG = 35;      // adjacent edges below this angle share normals (arcs look round)
+
+// ---------- renderer / scene ----------
+const view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+scene.background = new THREE.Color(dark ? 0x1b1e25 : 0xe9ebef);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.9;
+const camera = new THREE.PerspectiveCamera(35, 1, 0.005, 100);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002;
+scene.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.ShadowMaterial({ opacity: dark ? 0.35 : 0.18 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const root = new THREE.Group(); scene.add(root);
+
+function resize() { const r = view.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ---------- materials ----------
+function orangePeel(size = 256, blur = 3, seed = 7) {
+  // value noise -> height -> normal map (powder-coat "orange peel")
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const h = new Float32Array(size * size).map(rnd);
+  for (let pass = 0; pass < blur; pass++) {
+    const t = h.slice();
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let a = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += t[((y + dy + size) % size) * size + (x + dx + size) % size];
+      h[y * size + x] = a / 9;
+    }
+  }
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const g = (xx, yy) => h[((yy + size) % size) * size + (xx + size) % size];
+    const nx = (g(x - 1, y) - g(x + 1, y)) * 8, ny = (g(x, y - 1) - g(x, y + 1)) * 8, l = Math.hypot(nx, ny, 1);
+    const i = (y * size + x) * 4; img.data[i] = (nx / l * .5 + .5) * 255; img.data[i + 1] = (ny / l * .5 + .5) * 255; img.data[i + 2] = (1 / l * .5 + .5) * 255; img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+const peelFine = orangePeel(256, 2, 11); peelFine.repeat.set(60, 60);   // UVs are in metres
+const peelCoarse = orangePeel(256, 4, 3); peelCoarse.repeat.set(25, 25);
+
+const FINISH = {
+  matt:     { roughness: .62, metalness: 0,  clearcoat: 0,  map: peelFine,   ns: .12 },
+  satin:    { roughness: .38, metalness: 0,  clearcoat: .35, clearcoatRoughness: .25, map: peelFine, ns: .10 },
+  gloss:    { roughness: .18, metalness: 0,  clearcoat: 1,  clearcoatRoughness: .05, map: peelFine, ns: .06 },
+  fine:     { roughness: .72, metalness: 0,  clearcoat: 0,  map: peelCoarse, ns: 1.1 },
+  metallic: { roughness: .32, metalness: .65, clearcoat: .5, clearcoatRoughness: .2, map: peelFine, ns: .08 },
+};
+const RAL = [ // generic RAL references until Jotun's colour/finish library is integrated
+  ["RAL 7016", "#383e42"], ["RAL 9005", "#0e0e10"], ["RAL 9016", "#f1f0ea"], ["RAL 9006", "#a1a1a0"], ["RAL 7022", "#4b4d46"], ["RAL 8019", "#3d3635"],
+  ["RAL 7035", "#c5c7c4"], ["RAL 1036", "#6f5f3b"], ["RAL 6005", "#0f4336"], ["RAL 5011", "#1b2a3a"], ["RAL 3004", "#6b1c23"], ["RAL 1013", "#e3d9c6"],
+];
+const mats = {
+  coat: new THREE.MeshPhysicalMaterial({ color: RAL[0][1] }),
+  mill: new THREE.MeshPhysicalMaterial({ color: 0xc9ccd0, metalness: 1, roughness: .32, anisotropy: .6 }),
+  polyamide: new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: .55 }),
+  insulation: new THREE.MeshStandardMaterial({ color: 0xd8c48a, roughness: .95 }),
+  epdm: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: .85 }),
+  accessory: new THREE.MeshStandardMaterial({ color: 0x5a5d61, roughness: .6 }),
+  debugCoat: new THREE.MeshStandardMaterial({ color: 0xff3b6b, roughness: .5 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: .02, transmission: 1, thickness: .02, ior: 1.52,
+    attenuationColor: new THREE.Color(0xb9dccf), attenuationDistance: .35, specularIntensity: 1, envMapIntensity: 1.2 }),
+};
+mats.coat.name = "coating"; mats.mill.name = "aluminium_mill"; mats.polyamide.name = "polyamide"; mats.insulation.name = "insulation"; mats.glass.name = "glass"; mats.epdm.name = "epdm"; mats.accessory.name = "accessory";
+const state = { mode: "bar", color: RAL[0][1], finish: "satin", profile: null, product: null, cat: "profiles" };
+function applyFinish() {
+  const c = mats.coat;
+  if (state.finish === "anod") { // natural anodised: whole profile reads as brushed metal
+    Object.assign(c, { metalness: 1, roughness: .3, clearcoat: 0, normalMap: null, anisotropy: .7 }); c.color.set(0xb8bcc2);
+  } else {
+    const f = FINISH[state.finish];
+    Object.assign(c, { metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat, clearcoatRoughness: f.clearcoatRoughness ?? 0, normalMap: f.map, anisotropy: 0 });
+    c.normalScale.set(f.ns, f.ns); c.color.set(state.color);
+  }
+  c.needsUpdate = true;
+}
+
+// ---------- geometry: custom extrusion with mitres, coat groups, metric UVs ----------
+function ringArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+
+/** Transform section points: rotate/mirror, then shift so x_min = 0 (outer edge) and y is centred. */
+function sectionTransform(profile) {
+  const rot = +document.getElementById("rot").value * Math.PI / 180, mir = document.getElementById("mirror").checked;
+  const cs = Math.cos(rot), sn = Math.sin(rot);
+  const f = ([x, y]) => { if (mir) x = -x; return [x * cs - y * sn, x * sn + y * cs]; };
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const polys of Object.values(profile.parts)) for (const pg of polys) for (const p of pg.outer) {
+    const [x, y] = f(p); xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
+  }
+  const yc = (ymin + ymax) / 2;
+  return { f: p => { const [x, y] = f(p); return [x - xmin, y - yc]; }, width: xmax - xmin, depth: ymax - ymin, flips: mir };
+}
+
+/**
+ * Extrude one polygon (outer + holes) along +Z over [zs(x), ze(x)].
+ * mitre=true -> 45° cuts: zs = x, ze = L - x (x = distance from the outer edge).
+ * Returns { pos, nrm, uv, groups:{key:[indices]} } fragments appended to `acc`.
+ */
+function extrudePolygon(acc, pg, T, L, mitre, sideKey, coatable) {
+  const rings = [pg.outer, ...pg.holes].map(r => r.map(T.f));
+  const zs = x => mitre ? x : 0, ze = x => mitre ? L - x : L;
+  const push = (key, x, y, z, nx, ny, nz, u, v) => {
+    const g = acc[key] ??= { pos: [], nrm: [], uv: [] };
+    g.pos.push(x * MM, y * MM, z * MM); g.nrm.push(nx, ny, nz); g.uv.push(u, v);
+  };
+  // --- side walls
+  rings.forEach((r, ri) => {
+    const n = r.length, outer = ri === 0, ccw = ringArea(r) > 0;
+    // outward (away from solid) normal of each segment
+    const sign = (outer === ccw) ? 1 : -1;
+    const segN = []; for (let i = 0; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1; segN.push([sign * dy / l, -sign * dx / l]); }
+    const cosT = Math.cos(SMOOTH_DEG * Math.PI / 180);
+    const vN = (i, s) => { // vertex normal at vertex i for segment s (smooth if the corner is shallow)
+      const a = segN[s], b = segN[s === i ? (i - 1 + n) % n : (i + 1) % n];
+      if (a[0] * b[0] + a[1] * b[1] < cosT) return a;
+      const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1; return [x / l, y / l];
+    };
+    const coat = (coatable && pg.coat?.[ri]) || [];
+    let u = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, p = r[i], q = r[j], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 1e-6) continue;
+      const key = coat[i] ? "coat" : sideKey;
+      const np = vN(i, i), nq = vN(j, i);
+      const quad = [[p, np, zs(p[0]), u], [q, nq, zs(q[0]), u + len], [q, nq, ze(q[0]), u + len], [p, np, ze(p[0]), u]];
+      // winding: outward normal must agree with (b-a)x(c-a)
+      const tri = sign > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+      for (const k of tri) { const [pt, nn, z, uu] = quad[k]; push(key, pt[0], pt[1], z, nn[0], nn[1], 0, uu * MM, z * MM); }
+      u += len;
+    }
+  });
+  // --- end caps (cut faces are bare aluminium / the part's own material)
+  const contour = rings[0].map(p => new THREE.Vector2(p[0], p[1]));
+  const holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
+  const all = [contour, ...holes].flat();
+  const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+  const capKey = sideKey;
+  const s2 = Math.SQRT1_2;
+  for (const [end, nrm] of [[0, mitre ? [s2, 0, -s2] : [0, 0, -1]], [1, mitre ? [s2, 0, s2] : [0, 0, 1]]]) {
+    for (const t of tris) {
+      const idx = end === 0 ? [t[0], t[2], t[1]] : t;
+      // pick the winding that faces along nrm
+      const P = idx.map(k => { const v = all[k]; return [v.x, v.y, end === 0 ? zs(v.x) : ze(v.x)]; });
+      const e1 = P[1].map((v, d) => v - P[0][d]), e2 = P[2].map((v, d) => v - P[0][d]);
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const order = (cr[0] * nrm[0] + cr[1] * nrm[1] + cr[2] * nrm[2]) >= 0 ? [0, 1, 2] : [0, 2, 1];
+      for (const k of order) push(capKey, P[k][0], P[k][1], P[k][2], nrm[0], nrm[1], nrm[2], P[k][0] * MM, P[k][1] * MM);
+    }
+  }
+}
+
+function buildMember(profile, T, L, mitre) {
+  const acc = {};
+  for (const [mat, polys] of Object.entries(profile.parts)) {
+    const side = mat === "aluminium" ? "mill" : mat;
+    for (const pg of polys) extrudePolygon(acc, pg, T, L, mitre, side, mat === "aluminium");
+  }
+  const g = new THREE.Group();
+  const debug = document.getElementById("debug").checked;
+  for (const [key, a] of Object.entries(acc)) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(a.pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(a.nrm, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(a.uv, 2));
+    // anodising treats the whole aluminium part (hidden faces + cuts too); powder coat only the RI-PAINT faces
+    const m = key === "coat" ? (debug ? mats.debugCoat : mats.coat)
+            : key === "mill" && state.finish === "anod" && !debug ? mats.coat : mats[key];
+    const mesh = new THREE.Mesh(geo, m); mesh.name = key; mesh.castShadow = mesh.receiveShadow = true;
+    g.add(mesh);
+  }
+  return g;
+}
+
+/** Place a member whose local axes are x=inward, y=depth, z=along into the facade plane (world XY, depth = world Z). */
+function placed(member, start, along) {
+  const a = new THREE.Vector3(along[0], along[1], 0), n = new THREE.Vector3(-along[1], along[0], 0), d = new THREE.Vector3(0, 0, 1);
+  member.matrixAutoUpdate = false;
+  member.matrix.makeBasis(n, d, a).setPosition(start[0] * MM, start[1] * MM, 0);
+  return member;
+}
+
+// ---------- scene assembly ----------
+function rebuild(frameCamera = false) {
+  root.clear();
+  const p = state.profile; if (!p) return;
+  const T = sectionTransform(p);
+  let bounds;
+  if (state.mode === "bar") {
+    const L = Math.max(50, +document.getElementById("len").value);
+    const m = buildMember(p, T, L, false);
+    // lie the bar horizontally, section facing the viewer at the near end
+    m.matrixAutoUpdate = false; m.matrix.makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)).setPosition(-L / 2 * MM, 0, 0);
+    root.add(m);
+  } else {
+    const W = +document.getElementById("fw").value, H = +document.getElementById("fh").value;
+    const sides = [[[-W / 2, -H / 2], [1, 0], W], [[W / 2, -H / 2], [0, 1], H], [[W / 2, H / 2], [-1, 0], W], [[-W / 2, H / 2], [0, -1], H]];
+    for (const [s, a, L] of sides) root.add(placed(buildMember(p, T, L, true), s, a));
+    const gmode = document.getElementById("glass").value;
+    if (gmode !== "off") {
+      const inset = +document.getElementById("ginset").value, gw = W - 2 * inset, gh = H - 2 * inset;
+      if (gw > 0 && gh > 0) {
+        mats.glass.attenuationColor.set(gmode === "tint" ? 0x7fa7a0 : 0xb9dccf); mats.glass.attenuationDistance = gmode === "tint" ? .08 : .35;
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(gw * MM, gh * MM, 0.024), mats.glass); glass.name = "glass_placeholder";
+        root.add(glass);
+      }
+    }
+  }
+  // stand the assembly on the ground plane
+  root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld(true);
+  bounds = new THREE.Box3().setFromObject(root);
+  root.position.y = -bounds.min.y; root.updateMatrixWorld(true);
+  bounds = new THREE.Box3().setFromObject(root);
+  const c = bounds.getCenter(new THREE.Vector3()), r = bounds.getSize(new THREE.Vector3()).length() / 2;
+  sun.position.set(c.x + r * 2, c.y + r * 3, c.z + r * 2.5); sun.target.position.copy(c);
+  Object.assign(sun.shadow.camera, { left: -r * 1.5, right: r * 1.5, top: r * 1.5, bottom: -r * 1.5, near: .01, far: r * 10 }); sun.shadow.camera.updateProjectionMatrix();
+  if (frameCamera) {
+    const dir = state.mode === "bar" ? new THREE.Vector3(-1.0, .55, 1.1) : new THREE.Vector3(.55, .25, 1);
+    const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    camera.position.copy(c).addScaledVector(dir.normalize(), r / Math.sin(Math.min(vf, hf) / 2) * 1.05);
+    controls.target.copy(c); camera.near = r / 200; camera.far = r * 50; camera.updateProjectionMatrix();
+  }
+  updateInfo(T);
+}
+
+function perimeters(p) {
+  let coated = 0, mill = 0;
+  for (const pg of p.parts.aluminium ?? []) [pg.outer, ...pg.holes].forEach((r, ri) => {
+    for (let i = 0; i < r.length; i++) { const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - r[i][0], q[1] - r[i][1]); (pg.coat?.[ri]?.[i] ? (coated += l) : (mill += l)); }
+  });
+  return { coated, mill };
+}
+function updateInfo(T) {
+  const p = state.profile, per = perimeters(p);
+  let len = 1, rows = [];
+  if (state.mode === "frame") len = 2 * (+document.getElementById("fw").value + +document.getElementById("fh").value) / 1000;
+  else len = +document.getElementById("len").value / 1000;
+  rows.push(["Article", p.article + (p.variant ? ` · ${p.variant}` : "")]);
+  rows.push(["Type", { profiles: "Aluminium profile", gaskets: "Gasket (EPDM)", accessories: "Accessory" }[p.category]]);
+  rows.push(["Section (mm)", `${T.width.toFixed(1)} × ${T.depth.toFixed(1)}`]);
+  for (const [m, a] of Object.entries(p.area_mm2)) rows.push([`Area ${m} (mm²)`, a.toFixed(1)]);
+  const kgm = p.weight_kg_m ?? 0;
+  rows.push(["Weight (kg/m, calc.)", p.weight_kg_m == null ? "n/a" : kgm.toFixed(3)]);
+  if (p.category === "profiles") rows.push(["Coated surface (m²/m)", (per.coated / 1000).toFixed(4)]);
+  rows.push([state.mode === "frame" ? "Profile length, outer (m)" : "Length (m)", len.toFixed(2)]);
+  if (p.weight_kg_m != null) rows.push(["Weight total (kg)", (kgm * len).toFixed(2)]);
+  if (p.category === "profiles") rows.push(["Coating area total (m²)", (per.coated / 1000 * len).toFixed(3)]);
+  rows.push(["Geometry source", p.source]);
+  rows.push(["Drawing", `<span title="${p.source_file}">${p.block}</span>`]);
+  document.getElementById("info").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  const w = [];
+  if (p.source === "outline-evenodd") w.push("Main material is not hatched in this drawing: filled from its closed outlines (even-odd). Check the chambers.");
+  else if (p.source !== "outline+hatch") w.push(p.source === "hatch" ? "Built from the raw hatch (outline didn't close): small gaps possible." : "No hatch in source: every closed outline face gets the part's main material. Verify.");
+  if (p.category === "profiles" && p.coat_source === "assumed-outer") w.push("Catalogue drawing without RI-PAINT: the whole outer contour is treated as coated (assumption).");
+  else if (p.category === "profiles" && !per.coated) w.push("No RI-PAINT line on this profile: nothing is coated.");
+  if (p.placed_on_sheet === false) w.push("Defined in the poster file but not placed on the poster sheet: possibly an obsolete drawing.");
+  if (p.category === "accessories") w.push("Accessory drawing: only its closed outlines are modelled. Open lines (e.g. brush-seal fibres) are left out.");
+  document.getElementById("warn").textContent = w.join(" ");
+}
+
+// ---------- UI ----------
+const sw = document.getElementById("sw");
+RAL.forEach(([name, hex], i) => { const b = document.createElement("button"); b.title = name; b.style.background = hex; if (!i) b.classList.add("on");
+  b.onclick = () => { sw.querySelectorAll("button").forEach(x => x.classList.remove("on")); b.classList.add("on"); state.color = hex; document.getElementById("custom").value = hex; if (state.finish === "anod") { state.finish = "satin"; document.getElementById("finish").value = "satin"; rebuild(); } applyFinish(); };
+  sw.append(b); });
+document.getElementById("custom").oninput = e => { state.color = e.target.value; sw.querySelectorAll("button").forEach(x => x.classList.remove("on")); applyFinish(); };
+document.getElementById("finish").onchange = e => { state.finish = e.target.value; applyFinish(); rebuild(); };
+document.getElementById("debug").onchange = e => { document.getElementById("legend").hidden = !e.target.checked; rebuild(); };
+document.querySelectorAll("#mode button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b)); state.mode = b.dataset.v;
+  document.getElementById("barOpts").hidden = state.mode !== "bar"; document.getElementById("frameOpts").hidden = state.mode !== "frame"; rebuild(true);
+});
+for (const id of ["len", "fw", "fh", "ginset", "glass"]) document.getElementById(id).onchange = () => rebuild(true);
+for (const id of ["rot", "mirror"]) document.getElementById(id).onchange = () => rebuild(true);
+document.getElementById("glb").onclick = () => new GLTFExporter().parse(root, buf => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "model/gltf-binary" }));
+  a.download = `reynaers_${state.profile.id}_${state.mode}.glb`; a.click();
+}, e => console.error(e), { binary: true });
+
+const list = document.getElementById("list"), q = document.getElementById("q");
+const CAT_LABEL = { profiles: "Profiles", gaskets: "Gaskets", accessories: "Accessories" };
+const cache = new Map();
+let products = [];
+const loadVariant = v => cache.get(v.id) ?? cache.set(v.id, fetch(BASE + v.geometry).then(r => r.json())).get(v.id);
+const norm = t => t.toLowerCase().replace(/[^0-9a-z]/g, "");
+const matchId = (v, want) => v.id === want || norm(v.id) === norm(want ?? "");
+
+async function select(prod, vid) {
+  state.product = prod;
+  const usable = prod.variants.filter(v => v.geometry);
+  const v = usable.find(x => x.id === vid) ?? usable[0];
+  const vb = document.getElementById("varBox"), sel = document.getElementById("variant");
+  vb.hidden = usable.length < 2;
+  sel.innerHTML = usable.map(x => `<option value="${x.id}">${x.variant ?? "main drawing"}${x.source_file.startsWith("Profile") ? " · poster" : " · catalogue"}</option>`).join("");
+  list.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.a === prod.article));
+  if (!v) { root.clear(); document.getElementById("warn").textContent = "No usable geometry in this drawing."; return; }
+  sel.value = v.id;
+  history.replaceState(null, "", (SYS ? `?s=${encodeURIComponent(SYS)}&` : "?") + `a=${encodeURIComponent(v.id)}`);
+  state.profile = await loadVariant(v);
+  rebuild(true);
+}
+document.getElementById("variant").onchange = e => select(state.product, e.target.value);
+
+function renderCats() {
+  const box = document.getElementById("cats");
+  box.innerHTML = "";
+  for (const c of Object.keys(CAT_LABEL)) {
+    const n = products.filter(p => p.category === c).length; if (!n) continue;
+    const b = document.createElement("button"); b.dataset.v = c; b.classList.toggle("on", c === state.cat);
+    b.innerHTML = `${CAT_LABEL[c]}<small>${n}</small>`;
+    b.onclick = () => { state.cat = c; renderCats(); renderList(); };
+    box.append(b);
+  }
+}
+function renderList() {
+  const term = norm(q.value);
+  list.innerHTML = "";
+  for (const p of products.filter(p => p.category === state.cat && (!term || norm(p.article).includes(term)))) {
+    const v = p.variants[0], warn = p.variants.some(x => x.source && x.source !== "outline+hatch") || !v.geometry;
+    const b = document.createElement("button"); b.dataset.a = p.article;
+    const size = v.size_mm ? `${v.size_mm[0].toFixed(0)}×${v.size_mm[1].toFixed(0)}` : "–";
+    b.innerHTML = `<span>${p.article}${p.variants.length > 1 ? ` <small>+${p.variants.length - 1}</small>` : ""}${warn ? " ⚠" : ""}</span><small>${size}</small>`;
+    b.classList.toggle("on", p === state.product);
+    b.onclick = () => select(p);
+    list.append(b);
+  }
+}
+q.oninput = renderList;
+
+async function loadIndex() {
+  if (!DATA_URL) {
+    const { systems } = await fetch(SYSTEMS_URL).then(r => r.json());
+    const cur = systems.find(x => x.system === SYS) ?? systems[0];
+    SYS = cur.system;
+    DATA_URL = new URL(cur.index, new URL(SYSTEMS_URL, location.href)).href;
+    const sel = document.getElementById("sys");
+    sel.innerHTML = systems.map(x => `<option value="${x.system}">${x.system.replace(/-/g, " ")}</option>`).join("");
+    sel.value = SYS;
+    sel.onchange = () => { location.search = `?s=${encodeURIComponent(sel.value)}`; };
+  } else document.getElementById("sys").hidden = true;
+  BASE = new URL(".", new URL(DATA_URL, location.href)).href;   // product files are relative to index.json
+  return fetch(DATA_URL).then(r => r.json());
+}
+loadIndex().then(async d => {
+  products = d.products;
+  document.getElementById("title").textContent = `Reynaers ${d.system.replace(/-/g, " ")} · ${products.length} products`;
+  const want = new URLSearchParams(location.search).get("a");
+  const hit = products.find(p => p.variants.some(v => matchId(v, want)))
+           ?? products.find(p => p.article === "006.1982") ?? products[0];
+  state.cat = hit.category;
+  renderCats(); renderList(); applyFinish(); resize();
+  await select(hit, hit.variants.find(v => matchId(v, want))?.id);
+  window.__viewer = { THREE, camera, controls, root, scene, state, rebuild, products };
+}).catch(e => { document.getElementById("hud").textContent = "Failed to load " + DATA_URL + ": " + e; });
+</script>
+</body>
+</html>
